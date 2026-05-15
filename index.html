@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Room Draw</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #0d0d1a;
+      color: #fff;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding-bottom: 3rem;
+    }
+
+    h1 {
+      font-size: 2.8rem;
+      font-weight: 900;
+      letter-spacing: 0.12em;
+      text-align: center;
+      padding: 1.5rem 0 0.3rem;
+      background: linear-gradient(135deg, #ffd700, #ff6b00);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .subtitle {
+      color: #444;
+      font-size: 0.78rem;
+      letter-spacing: 0.25em;
+      text-transform: uppercase;
+      margin-bottom: 2rem;
+    }
+
+    /* ── Layout ── */
+    .page {
+      display: flex;
+      gap: 2rem;
+      width: 100%;
+      max-width: 1200px;
+      padding: 0 1.5rem;
+      align-items: flex-start;
+    }
+
+    .center-col {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1.5rem;
+    }
+
+    .reels-row {
+      display: flex;
+      gap: 3rem;
+      align-items: flex-start;
+    }
+
+    /* ── Slot machine ── */
+    .machine {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.7rem;
+      transition: opacity 0.35s;
+    }
+
+    .machine.dimmed {
+      opacity: 0.28;
+      pointer-events: none;
+    }
+
+    .machine-title {
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.25em;
+      color: #555;
+      transition: color 0.35s;
+    }
+
+    .machine.active .machine-title { color: #ffd700; }
+
+    .slot-body {
+      background: #0a0a18;
+      border: 2.5px solid #222240;
+      border-radius: 20px;
+      padding: 10px;
+      position: relative;
+      box-shadow:
+        0 12px 50px rgba(0,0,0,0.75),
+        inset 0 1px 0 rgba(255,255,255,0.04);
+      transition: border-color 0.35s, box-shadow 0.35s;
+    }
+
+    .machine.active .slot-body {
+      border-color: rgba(255,215,0,0.6);
+      box-shadow:
+        0 0 50px rgba(255,190,0,0.2),
+        0 12px 50px rgba(0,0,0,0.75),
+        inset 0 1px 0 rgba(255,255,255,0.04);
+    }
+
+    /* flash when a spin lands */
+    @keyframes landFlash {
+      0%   { background: rgba(255,215,0,0.35); box-shadow: 0 0 30px rgba(255,215,0,0.6) inset; }
+      100% { background: linear-gradient(90deg, rgba(255,215,0,0.07), rgba(255,120,0,0.07)); box-shadow: none; }
+    }
+
+    .slot-body.landed .slot-highlight {
+      animation: landFlash 0.7s ease-out forwards;
+    }
+
+    .reel-window {
+      width: 240px;
+      height: 360px;   /* 3 items × 120px */
+      overflow: hidden;
+      border-radius: 12px;
+      background: #06060e;
+      position: relative;
+    }
+
+    .reel {
+      display: flex;
+      flex-direction: column;
+      will-change: transform;
+    }
+
+    /* ── Reel items ── */
+    .reel-item {
+      height: 120px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      user-select: none;
+      border-bottom: 1px solid rgba(255,255,255,0.03);
+    }
+
+    /* Room item — big number */
+    .room-item {
+      font-size: 3rem;
+      font-weight: 900;
+      color: #6060a0;
+      letter-spacing: 0.04em;
+    }
+
+    /* Name item — photo + label stacked */
+    .name-item {
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .reel-face {
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      overflow: hidden;
+      background: #14142a;
+      border: 2.5px solid rgba(255,215,0,0.2);
+      flex-shrink: 0;
+    }
+
+    .reel-face img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .reel-label {
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #6868a0;
+    }
+
+    /* Center highlight stripe */
+    .slot-highlight {
+      position: absolute;
+      top: calc(10px + 120px);   /* padding + 1 item above center */
+      left: 10px;
+      right: 10px;
+      height: 120px;
+      background: linear-gradient(90deg, rgba(255,215,0,0.07), rgba(255,120,0,0.07));
+      border-top: 2px solid rgba(255,200,0,0.5);
+      border-bottom: 2px solid rgba(255,200,0,0.5);
+      border-radius: 6px;
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    /* Edge fades */
+    .slot-body::before, .slot-body::after {
+      content: '';
+      position: absolute;
+      left: 10px; right: 10px;
+      height: 110px;
+      z-index: 2;
+      pointer-events: none;
+      border-radius: 12px;
+    }
+    .slot-body::before { top: 10px;    background: linear-gradient(to bottom, #06060e 0%, transparent 100%); }
+    .slot-body::after  { bottom: 10px; background: linear-gradient(to top,    #06060e 0%, transparent 100%); }
+
+    /* ── Status ── */
+    .status {
+      font-size: 1.05rem;
+      color: #555;
+      text-align: center;
+      min-height: 1.5rem;
+      letter-spacing: 0.02em;
+    }
+    .status .room-tag { color: #ffd700; font-weight: 800; font-size: 1.15rem; }
+
+    /* ── Buttons ── */
+    .spin-btn {
+      padding: 1rem 4rem;
+      font-size: 1.2rem;
+      font-weight: 800;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      border: none;
+      border-radius: 60px;
+      cursor: pointer;
+      background: linear-gradient(135deg, #ffd700, #ff6b00);
+      color: #000;
+      box-shadow: 0 4px 28px rgba(255,140,0,0.4);
+      transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .spin-btn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 8px 36px rgba(255,140,0,0.58); }
+    .spin-btn:active:not(:disabled) { transform: translateY(0); }
+    .spin-btn:disabled { background: #1a1a2e; color: #383860; box-shadow: none; cursor: default; }
+
+    .reset-btn {
+      font-size: 0.74rem;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      background: none;
+      border: 1px solid #222240;
+      color: #383860;
+      padding: 0.38rem 1.2rem;
+      border-radius: 20px;
+      cursor: pointer;
+      transition: border-color 0.2s, color 0.2s;
+    }
+    .reset-btn:hover { border-color: #555; color: #888; }
+
+    /* ── Done banner ── */
+    .done-banner {
+      font-size: 1.7rem;
+      font-weight: 900;
+      letter-spacing: 0.12em;
+      text-align: center;
+      background: linear-gradient(135deg, #ffd700, #ff6b00);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      display: none;
+    }
+    .done-banner.show { display: block; }
+
+    /* ── Assignments sidebar ── */
+    .assignments {
+      width: 235px;
+      flex-shrink: 0;
+      padding-top: 0.25rem;
+    }
+
+    .assignments-header {
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.22em;
+      color: #30305a;
+      margin-bottom: 1rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 1px solid #16162e;
+    }
+
+    .assignment-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+    }
+
+    .a-item {
+      background: #0c0c20;
+      border: 1px solid #18183a;
+      border-radius: 14px;
+      padding: 0.7rem 0.95rem;
+      animation: slideIn 0.38s cubic-bezier(0.34,1.56,0.64,1) both;
+    }
+
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateX(18px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+
+    .a-room {
+      font-size: 1.05rem;
+      font-weight: 800;
+      color: #ffd700;
+      margin-bottom: 0.45rem;
+      letter-spacing: 0.04em;
+    }
+
+    .a-names { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+    .a-chip {
+      display: flex;
+      align-items: center;
+      gap: 0.38rem;
+      font-size: 0.82rem;
+      color: #9090b8;
+    }
+
+    .chip-img {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      object-fit: cover;
+      background: #16162e;
+      border: 1.5px solid #2a2a55;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>ROOM DRAW</h1>
+  <div class="subtitle">Spin to assign rooms &amp; names</div>
+
+  <div class="page">
+
+    <!-- Assignments sidebar -->
+    <div class="assignments">
+      <div class="assignments-header">Assignments</div>
+      <div class="assignment-list" id="assignment-list"></div>
+    </div>
+
+    <!-- Center column -->
+    <div class="center-col">
+
+      <div class="reels-row">
+
+        <!-- Room machine -->
+        <div class="machine active" id="room-machine">
+          <div class="machine-title">Room</div>
+          <div class="slot-body" id="room-slot-body">
+            <div class="slot-highlight"></div>
+            <div class="reel-window">
+              <div class="reel" id="room-reel"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Name machine -->
+        <div class="machine dimmed" id="name-machine">
+          <div class="machine-title">Name</div>
+          <div class="slot-body" id="name-slot-body">
+            <div class="slot-highlight"></div>
+            <div class="reel-window">
+              <div class="reel" id="name-reel"></div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="status" id="status-text">Spin to reveal a room!</div>
+      <div class="done-banner" id="done-banner">ALL ROOMS ASSIGNED!</div>
+
+      <audio id="spin-audio" src="audio/spin.mp3" loop></audio>
+  <button class="spin-btn" id="spin-btn" onclick="handleSpin()">SPIN</button>
+      <button class="reset-btn" onclick="resetGame()">Reset</button>
+
+    </div>
+
+  </div>
+
+  <script>
+    // ── Data ────────────────────────────────────────────────────
+    const ROOMS   = [201, 203, 302, 303, 305, 307, 308, 309];
+    const PEOPLE  = ['Grib','Kirk','Stein','Pato','Tucker','Samett','Frank','Carter','McGurk','Sanderson'];
+
+    const DBL_ROOMS  = new Set([201, 203]);
+    const RESTRICTED = new Set(['Pato','Tucker']);
+
+    // Non-jpg extensions
+    const IMG_EXT = { Samett: 'webp', Tucker: 'webp' };
+    function imgSrc(name) { return `images/${name}.${IMG_EXT[name] || 'jpg'}`; }
+
+    // Slot geometry
+    const ITEM_H  = 120;
+    const VISIBLE = 3;
+    const CENTER  = 1;   // middle of 3
+
+    // SVG placeholder for missing photos
+    const PLACEHOLDER = (() => {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80">
+        <rect width="80" height="80" fill="#10102a"/>
+        <circle cx="40" cy="30" r="18" fill="#28285a"/>
+        <ellipse cx="40" cy="70" rx="28" ry="22" fill="#28285a"/>
+      </svg>`;
+      return 'data:image/svg+xml,' + encodeURIComponent(svg);
+    })();
+
+    function imgError(el) { el.onerror = null; el.src = PLACEHOLDER; }
+
+    // ── State ────────────────────────────────────────────────────
+    let roomPool      = [...ROOMS];
+    let namePool      = [...PEOPLE];
+    let currentRoom   = null;
+    let namesNeeded   = 0;
+    let namesThisRoom = [];
+    let phase         = 'room';
+    let spinning      = false;
+
+    // ── Animation ────────────────────────────────────────────────
+    // Three phases: ramp up → full-speed cruise → long slow crawl
+    function slotEase(t) {
+      if (t < 0.18) {
+        const s = t / 0.18;
+        return 0.12 * s * s;                          // ease-in, 0→12%
+      } else if (t < 0.58) {
+        const s = (t - 0.18) / 0.40;
+        return 0.12 + 0.68 * s;                       // linear cruise, 12→80%
+      } else {
+        const s = (t - 0.58) / 0.42;
+        return 0.80 + 0.20 * (1 - Math.pow(1 - s, 6)); // long ease-out, 80→100%
+      }
+    }
+    function getY(index) { return -(index - CENTER) * ITEM_H; }
+
+    function buildRoomReel(reel, items, reps) {
+      reel.innerHTML = '';
+      for (let r = 0; r < reps; r++) {
+        items.forEach(room => {
+          const d = document.createElement('div');
+          d.className = 'reel-item room-item';
+          d.textContent = room;
+          reel.appendChild(d);
+        });
+      }
+    }
+
+    function buildNameReel(reel, items, reps) {
+      reel.innerHTML = '';
+      for (let r = 0; r < reps; r++) {
+        items.forEach(name => {
+          const d = document.createElement('div');
+          d.className = 'reel-item name-item';
+          d.innerHTML = `
+            <div class="reel-face">
+              <img src="${imgSrc(name)}" alt="${name}" onerror="imgError(this)">
+            </div>
+            <div class="reel-label">${name}</div>
+          `;
+          reel.appendChild(d);
+        });
+      }
+    }
+
+    function setPos(reel, items, reps) {
+      const idx = Math.floor(reps * 0.25) * items.length + CENTER;
+      reel.style.transition = 'none';
+      reel.style.transform = `translateY(${getY(idx)}px)`;
+    }
+
+    function spinReel(reel, pool, winner, ms, onDone) {
+      const N    = pool.length;
+      const REPS = 12;
+
+      const winIdx   = pool.indexOf(winner);
+      const startRep = 1;
+      const startIdx = startRep * N + Math.floor(Math.random() * N);
+      const endRep   = 4 + Math.floor(Math.random() * 2);   // 3–4 full laps
+      const endIdx   = endRep * N + winIdx;
+
+      const startY = getY(startIdx);
+      const endY   = getY(endIdx);
+
+      reel.style.transition = 'none';
+      reel.style.transform  = `translateY(${startY}px)`;
+      reel.offsetHeight;
+
+      const t0 = performance.now();
+      function step(now) {
+        const raw = Math.min((now - t0) / ms, 1);
+        const e   = slotEase(raw);
+        reel.style.transform = `translateY(${startY + (endY - startY) * e}px)`;
+        if (raw < 1) requestAnimationFrame(step);
+        else onDone();
+      }
+      requestAnimationFrame(step);
+    }
+
+    // ── Confetti ──────────────────────────────────────────────────
+    function launchConfetti() {
+      const canvas = document.createElement('canvas');
+      canvas.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:9999;';
+      canvas.width  = window.innerWidth;
+      canvas.height = window.innerHeight;
+      document.body.appendChild(canvas);
+      const cx = canvas.getContext('2d');
+      const COLORS = ['#ffd700','#ff6b00','#ff4081','#00e5ff','#69f0ae','#e040fb','#ff5252','#ffffff'];
+
+      const pieces = Array.from({ length: 140 }, () => {
+        const angle = (Math.random() * 160 - 80) * Math.PI / 180; // spread upward
+        const speed = Math.random() * 18 + 8;
+        return {
+          x:    canvas.width  * (0.3 + Math.random() * 0.4),
+          y:    canvas.height * 0.45,
+          vx:   Math.sin(angle) * speed,
+          vy:   -Math.cos(angle) * speed,
+          w:    Math.random() * 12 + 6,
+          h:    Math.random() * 7  + 4,
+          rot:  Math.random() * Math.PI * 2,
+          rotV: (Math.random() - 0.5) * 0.25,
+          color: COLORS[Math.floor(Math.random() * COLORS.length)],
+          rect: Math.random() > 0.35,
+        };
+      });
+
+      const DURATION = 4000;
+      const FADE_START = 2800;
+      const t0 = performance.now();
+
+      (function frame(now) {
+        const elapsed = now - t0;
+        cx.clearRect(0, 0, canvas.width, canvas.height);
+        const alpha = elapsed < FADE_START ? 1 : Math.max(0, 1 - (elapsed - FADE_START) / (DURATION - FADE_START));
+
+        pieces.forEach(p => {
+          p.x  += p.vx;
+          p.y  += p.vy;
+          p.vy += 0.55;           // gravity
+          p.vx *= 0.995;          // air drag
+          p.rot += p.rotV;
+
+          cx.save();
+          cx.globalAlpha = alpha;
+          cx.translate(p.x, p.y);
+          cx.rotate(p.rot);
+          cx.fillStyle = p.color;
+          if (p.rect) cx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+          else { cx.beginPath(); cx.arc(0, 0, p.h / 2, 0, Math.PI * 2); cx.fill(); }
+          cx.restore();
+        });
+
+        if (elapsed < DURATION) requestAnimationFrame(frame);
+        else canvas.remove();
+      })(t0);
+    }
+
+    // ── Reaction sounds (Web Audio — no files needed) ─────────────
+    function playReaction() {
+      const yay = Math.random() > 0.5;
+      const ac  = new (window.AudioContext || window.webkitAudioContext)();
+
+      if (yay) {
+        // Ascending major arpeggio
+        [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+          const osc  = ac.createOscillator();
+          const gain = ac.createGain();
+          osc.connect(gain); gain.connect(ac.destination);
+          osc.type = 'sine';
+          osc.frequency.value = freq;
+          const t = ac.currentTime + i * 0.11;
+          gain.gain.setValueAtTime(0, t);
+          gain.gain.linearRampToValueAtTime(0.32, t + 0.04);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+          osc.start(t); osc.stop(t + 0.5);
+        });
+      } else {
+        // Descending minor groan
+        [392.00, 349.23, 311.13, 261.63].forEach((freq, i) => {
+          const osc  = ac.createOscillator();
+          const gain = ac.createGain();
+          osc.connect(gain); gain.connect(ac.destination);
+          osc.type = 'triangle';
+          osc.frequency.value = freq;
+          const t = ac.currentTime + i * 0.16;
+          gain.gain.setValueAtTime(0, t);
+          gain.gain.linearRampToValueAtTime(0.28, t + 0.06);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+          osc.start(t); osc.stop(t + 0.6);
+        });
+      }
+    }
+
+    // ── Audio ─────────────────────────────────────────────────────
+    const spinAudio = document.getElementById('spin-audio');
+    let fadeTimer = null;
+
+    function playSpinSound() {
+      if (fadeTimer) { clearInterval(fadeTimer); fadeTimer = null; }
+      spinAudio.volume = 1;
+      spinAudio.currentTime = 0;
+      spinAudio.play().catch(() => {});
+    }
+
+    function stopSpinSound() {
+      if (fadeTimer) clearInterval(fadeTimer);
+      fadeTimer = setInterval(() => {
+        if (spinAudio.volume > 0.06) {
+          spinAudio.volume = Math.max(0, spinAudio.volume - 0.06);
+        } else {
+          spinAudio.pause();
+          spinAudio.volume = 1;
+          clearInterval(fadeTimer);
+          fadeTimer = null;
+        }
+      }, 40);
+    }
+
+    function flashLand(slotBodyId) {
+      const el = document.getElementById(slotBodyId);
+      el.classList.remove('landed');
+      el.offsetHeight;
+      el.classList.add('landed');
+    }
+
+    // ── Game logic ────────────────────────────────────────────────
+    function eligible() {
+      if (DBL_ROOMS.has(currentRoom)) {
+        const ok = namePool.filter(n => !RESTRICTED.has(n));
+        return ok.length > 0 ? ok : [...namePool];
+      }
+      return [...namePool];
+    }
+
+    function handleSpin() {
+      if (spinning || phase === 'done') return;
+      spinning = true;
+      document.getElementById('spin-btn').disabled = true;
+      if (phase === 'room') doRoomSpin();
+      else doNameSpin();
+    }
+
+    function doRoomSpin() {
+      playSpinSound();
+      setStatus('Spinning…');
+      const pool   = [...roomPool];
+      const winner = pool[Math.floor(Math.random() * pool.length)];
+      const reel   = document.getElementById('room-reel');
+      buildRoomReel(reel, pool, 12);
+
+      spinReel(reel, pool, winner, 11000, () => {
+        spinning = false;
+        stopSpinSound();
+        flashLand('room-slot-body');
+        launchConfetti();
+        playReaction();
+        roomPool.splice(roomPool.indexOf(winner), 1);
+        onRoomLanded(winner);
+      });
+    }
+
+    function doNameSpin() {
+      playSpinSound();
+      setStatus('Spinning…');
+      const pool   = eligible();
+      const winner = pool[Math.floor(Math.random() * pool.length)];
+      const reel   = document.getElementById('name-reel');
+      buildNameReel(reel, pool, 12);
+
+      spinReel(reel, pool, winner, 10000, () => {
+        spinning = false;
+        stopSpinSound();
+        flashLand('name-slot-body');
+        launchConfetti();
+        playReaction();
+        namePool.splice(namePool.indexOf(winner), 1);
+        onNameLanded(winner);
+      });
+    }
+
+    function onRoomLanded(room) {
+      currentRoom   = room;
+      namesThisRoom = [];
+      namesNeeded   = DBL_ROOMS.has(room) ? 2 : 1;
+      phase = 'name';
+      setMachines('name');
+      const n = namesNeeded;
+      setStatus(`Room <span class="room-tag">${room}</span> — pick ${n} name${n > 1 ? 's' : ''}!`);
+      document.getElementById('spin-btn').disabled = false;
+    }
+
+    function onNameLanded(name) {
+      namesThisRoom.push(name);
+      const remaining = namesNeeded - namesThisRoom.length;
+      if (remaining > 0) {
+        setStatus(`Room <span class="room-tag">${currentRoom}</span> — pick ${remaining} more!`);
+        document.getElementById('spin-btn').disabled = false;
+      } else {
+        commit();
+      }
+    }
+
+    function commit() {
+      addToList({ room: currentRoom, names: [...namesThisRoom] });
+      if (roomPool.length === 0) {
+        phase = 'done';
+        setMachines(null);
+        document.getElementById('done-banner').classList.add('show');
+        setStatus('');
+      } else {
+        phase = 'room';
+        setMachines('room');
+        const left = roomPool.length;
+        setStatus(`${left} room${left > 1 ? 's' : ''} left — spin for the next!`);
+        document.getElementById('spin-btn').disabled = false;
+      }
+    }
+
+    // ── UI helpers ────────────────────────────────────────────────
+    function setMachines(active) {
+      const rm = document.getElementById('room-machine');
+      const nm = document.getElementById('name-machine');
+      rm.classList.remove('active','dimmed');
+      nm.classList.remove('active','dimmed');
+      if (active === 'room')  { rm.classList.add('active'); nm.classList.add('dimmed'); }
+      else if (active === 'name') { nm.classList.add('active'); rm.classList.add('dimmed'); }
+      else { rm.classList.add('dimmed'); nm.classList.add('dimmed'); }
+    }
+
+    function setStatus(html) {
+      document.getElementById('status-text').innerHTML = html;
+    }
+
+    function addToList(a) {
+      const list = document.getElementById('assignment-list');
+      const item = document.createElement('div');
+      item.className = 'a-item';
+      const chips = a.names.map(n => `
+        <div class="a-chip">
+          <img class="chip-img" src="${imgSrc(n)}" alt="${n}" onerror="imgError(this)">
+          ${n}
+        </div>`).join('');
+      item.innerHTML = `<div class="a-room">Room ${a.room}</div><div class="a-names">${chips}</div>`;
+      list.prepend(item);
+    }
+
+    function resetGame() {
+      roomPool      = [...ROOMS];
+      namePool      = [...PEOPLE];
+      currentRoom   = null;
+      namesNeeded   = 0;
+      namesThisRoom = [];
+      phase         = 'room';
+      spinning      = false;
+
+      document.getElementById('assignment-list').innerHTML = '';
+      document.getElementById('done-banner').classList.remove('show');
+      document.getElementById('room-slot-body').classList.remove('landed');
+      document.getElementById('name-slot-body').classList.remove('landed');
+      document.getElementById('spin-btn').disabled = false;
+      setStatus('Spin to reveal a room!');
+      setMachines('room');
+
+      const rr = document.getElementById('room-reel');
+      const nr = document.getElementById('name-reel');
+      buildRoomReel(rr, ROOMS, 12);
+      buildNameReel(nr, PEOPLE, 12);
+      setPos(rr, ROOMS, 12);
+      setPos(nr, PEOPLE, 12);
+    }
+
+    // ── Init ─────────────────────────────────────────────────────
+    (function init() {
+      const rr = document.getElementById('room-reel');
+      const nr = document.getElementById('name-reel');
+      buildRoomReel(rr, ROOMS, 12);
+      buildNameReel(nr, PEOPLE, 12);
+      setPos(rr, ROOMS, 12);
+      setPos(nr, PEOPLE, 12);
+    })();
+  </script>
+
+</body>
+</html>
